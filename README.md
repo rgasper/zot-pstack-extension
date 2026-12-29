@@ -52,6 +52,8 @@ We're not using these Cursor-specific features:
 - Cloud agents
 - `watch-pr`
 - `make-bot-ui`
+- `statechart`
+- `cursor-team-kit` skills (`/deslop`, `control-ui`, `control-cli`)
 - `setup-pstack` (replaced by `/pstack-setup`)
 
 ## How it differs from Cursor

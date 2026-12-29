@@ -22,6 +22,8 @@ pstack skills are namespaced in zot: `pstack:poteto-mode`, `pstack:why`, and so 
 | `Shell` | `bash` |
 | `Grep` | `bash` with `rg` |
 | `Glob` | `glob` |
+| `/setup-pstack`, "rerun `/setup-pstack`", the `# budget` and `# defaults: N` lines of `pstack-models.mdc` | `/pstack-setup`. It has no budget or defaults version. Skip any step that tells you to warn the user about an old rule. |
+| `/loop` (Cursor built-in wake mechanism) | None. For an event, `swarm_spawn` a watcher that polls with `bash` (`gh pr checks`, `git ls-remote`) and ends on the event, and wait for its `[auto-swarm update]`. With no event, poll in `bash` with `sleep` at the heartbeat interval. |
 | Run another pstack skill (`/name`, or "the **name** skill") | `skill` tool with `pstack:<name>`, or tell the user `/skill:pstack:<name>` |
 | `SendToUser` | Skip. Only used by Cursor automations. |
 | `Browser`, `MCP` tools | Skip unless the user has provided an equivalent CLI through `bash`. |
@@ -35,9 +37,11 @@ zot has no named subagent types. Every subagent is a `swarm_spawn` with a task s
 | `subagent_type: "poteto-agent"` | `swarm_spawn`. Put the full text of the `poteto-agent-prompt` skill at the top of the task, followed by the brief. |
 | `subagent_type: "comment-sicko"` | `swarm_spawn`. Put the full text of the `comment-sicko-prompt` skill at the top of the task, followed by the scope. |
 | `subagent_type: generalPurpose` | `swarm_spawn`, with the brief as the whole task. |
+| The first line of every kickoff is `Read <path>/worker.md before anything else.` (poteto-mode, "Starting any agent") | Do it on every `swarm_spawn`, as the first line of the task, above the `poteto-agent-prompt` text. `<path>` is the absolute path of the `poteto-mode` folder in this extension. Take it from the `pstack:poteto-mode` entry in the skill list, minus `/SKILL.md`, or from `zot ext list`. The worker reads it with `read`. |
 | `readonly: true` | Add "do not edit files or run mutating commands" to the task. zot does not enforce it. Check `git status` afterward. |
 | `readonly: false` | No change. |
-| `environment: "cloud"` | Skip. Cloud agents are not available. Run the step locally, or stop and tell the user. |
+| `environment: "cloud"` | Skip. Cloud agents are not available. Run the step locally, or stop and tell the user. This includes the `swarm` skill's default, and the Cursor cloud agent that Autopilot-full and Autopilot-stack name as each PR's owner: run each owner as a local `swarm_spawn` in its own git worktree. |
+| Cursor Project worker, Project coordinator | Skip. A Project is a Cursor feature. Run the coordinator role in the chat itself and each worker as a `swarm_spawn`. |
 | `environment: "local"` | Omit. |
 | `cloud_base_branch` | Tell the worker in the task to check out that branch first. |
 | `run_in_background: true` | Omit. `swarm_spawn` already returns at once. |
@@ -70,11 +74,13 @@ Load the config once per session, before the first `swarm_spawn`:
 
 3. If the file is missing, every group inherits the parent model. Say so once in your reply, then omit `model` and `provider` on every spawn.
 
-| Group | Roles | Spawns |
+| Group | Roles (poteto-mode's names) | Spawns |
 | --- | --- | --- |
-| `workers` (single model) | feature, refactoring, bug-fix, perf-issue, hillclimb, swarm workers, how explorer, why investigators, reflect tooling | One `swarm_spawn` with `workers` as `model`. |
-| `judges` (single model) | judgment and prose, hardest tasks, how explainer, why synthesizer, reflect judgment, reflect divergent, reflect synthesizer, arena cross-judge pool | One `swarm_spawn` with `judges` as `model`. |
-| `reviewers` (list) | arena runners, architect runners, interrogate reviewers | One `swarm_spawn` per entry in the list. |
+| `workers` (single model) | `feature, refactoring`, `bug-fix`, `perf-issue`, `hillclimb`, `swarm workers` (the `swarm` skill's workers, and trivial mechanical edits), and `recall`'s fan-out subagents | One `swarm_spawn` with `workers` as `model`. |
+| `judges` (single model) | `judgment and prose`, the `how` skill's single explore-and-explain agent, the `arena cross-judge pool` judge, and any other prose, review, or judgment spawn | One `swarm_spawn` with `judges` as `model`. |
+| `reviewers` (list) | `arena runners`, `interrogate reviewers` | One `swarm_spawn` per entry in the list. |
+
+pstack retired the `hardest tasks`, `architect runners`, `how explorer`, `how explainer`, `why investigators`, `why synthesizer`, and `reflect *` roles. `architect` and `why` and `reflect` no longer spawn, and `architect` hands a contested design to `arena`. Ignore any older mention of them. For a spawn no role names, pick `workers` for code and `judges` for prose or judgment.
 
 - Always pass `model` and `provider` together, from the same config. If `provider` is missing or empty, treat every group as having no value: omit both fields on every spawn, even when `workers`, `judges`, or `reviewers` are set. For `workers` and `judges`, a missing key means omit both.
 - For `reviewers`, spawn one `swarm_spawn` per entry, each with that entry's `model` and `provider`. Do not spawn them as one call. An empty or missing list means run one subagent on the inherited model, with both omitted.
@@ -88,6 +94,7 @@ Load the config once per session, before the first `swarm_spawn`:
 | `~/.cursor/plugins/` | The zot extension directory: `$ZOT_HOME/extensions/pstack/`. Use `zot ext list` to find it. |
 | `.cursor/rules/*.mdc`, always-applied rules | `AGENTS.md` in the project, or `$ZOT_HOME/AGENTS.md` globally. |
 | `~/.cursor/projects/<slug>/agent-transcripts/` | `$ZOT_HOME/sessions/<hash>/`. Sessions are `.jsonl` files named by timestamp. The hash is the first 8 bytes of sha256 of the cwd, in hex. Read only this cwd's folder. Do not glob the whole sessions directory. |
+| `plugins/cache/` (the `reflect` skill's "never edit a skill here") | The zot extension directory, `$ZOT_HOME/extensions/pstack/`. Never edit a skill there. `reflect` copies the skill folder to `.zot/skills/<skill>/` or `~/.zot/skills/<skill>/` and edits the copy. |
 | `https://github.com/cursor/plugins/blob/main/pstack/<path>` | The local copy at `docs/guide/` in the extension directory, or the local `README.md`. Never fetch it. |
 | `docs/guide/...`, `../<name>/SKILL.md` | Same paths relative to the extension's `skills/` directory. Skill references resolve inside this bundle. |
 
@@ -100,8 +107,12 @@ These are not in this bundle and cannot run in zot. If a step needs one, write o
 - **Cloud agents**, including `environment: "cloud"` and `cloud_base_branch`.
 - **`watch-pr`** (TypeScript PR watcher). Not included.
 - **`make-bot-ui`**, which relies on Cursor's `update_state` routines. Not included.
+- **`statechart`** (TLA+ and Lean 4 to Mermaid charts). Not included. `create-formal-verification-skill` and the guide mention it. Skip those lines.
+- **`cursor-team-kit`** plugin skills: `/deslop`, `control-ui`, `control-cli`. Not included. Where a step says to run `/deslop`, do the slop-strip by hand: reread your diff and delete narration, dead code, and needless abstraction. Then run `pstack:no-comments`. Where a step says to drive the UI or CLI through a control skill, drive it with whatever the project provides through `bash`, or say you could not.
 
 Use `gh` for pull requests: `gh pr create`, `gh pr view`, `gh pr checks`. That is not a skip, so write no line for it.
+
+The **Babysit** playbook reads PR status from `scripts/watch-pr/watch-pr`, which is not included. Take status from `gh pr view <pr> --json mergeable,mergeStateStatus,reviewDecision,statusCheckRollup`, `gh pr checks <pr> --watch`, and `gh api` for review threads, in the same order: conflicts, threads, CI. The playbook's other rules stand. For `check` mode, make one pass and report.
 
 ## Principle skills
 
